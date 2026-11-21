@@ -26,6 +26,9 @@ from recoverdrive.vlm import (
     VLMClient,
     camera_observe_messages,
     decide_messages,
+    e2e_keys,
+    e2e_messages,
+    e2e_schema,
     format_notes,
     image_check_messages,
     image_check_schema,
@@ -372,6 +375,63 @@ class ImageFlagChecks:
                                                     n_calls=1, latency_s=att.latency_s, extra=extra)}
 
 
+class E2EMonitor:
+    """Option 2 of 2026-11-22: the VLM does detect, diagnose, recover and verify on its own, from the raw data; only the
+    rule-based shield stays. No SAM 3 detections, no consistency checks and no recovery controller are used (the
+    runner still computes them for the other methods). One call per frame (+ re-ask on a bad format); the monitor
+    keeps its own state (isolated sensors and a note) from frame to frame within a run."""
+
+    names = ("e2e_full",)
+    MAX_TOKENS = 700
+
+    def __init__(self, client: VLMClient, cfg: dict):
+        self.caller = AgentCaller(client)
+        self.cfg = cfg
+        self.max_reask = RecoveryConfig(**cfg.get("recovery", {})).max_reask
+        self.isolated: list[str] = []
+        self.note: str | None = None
+
+    @staticmethod
+    def _sensor(key: str) -> str:
+        return "lidar" if key == "LIDAR_TOP" else f"camera:{key}"
+
+    def step(self, ctx: FrameContext) -> dict[str, MethodOutput]:
+        self.caller.new_frame(ctx.agent_fault)
+        cams = [s.split(":", 1)[1] for s in ctx.sensors if s.startswith("camera:")]
+        keys = e2e_keys(cams)
+        lidar, prev = ctx.frame.lidar, ctx.prev_frame
+        n_points = 0 if lidar is None else len(lidar.points)
+        prev_points = None if prev is None or prev.lidar is None else len(prev.lidar.points)
+        msgs = e2e_messages(ctx.mosaic, ctx.prev_mosaic, ctx.bev, n_points, prev_points,
+                            self.cfg["data"].get("nominal_lidar_points"), [k for k in self.isolated], self.note)
+        schema = e2e_schema(cams)
+        attempts = [self.caller.call(msgs, schema, max_tokens=self.MAX_TOKENS, name="e2e")]
+        steps: list[str] = []
+        while not attempts[-1].valid and len(attempts) <= self.max_reask:
+            steps.append("reask")
+            attempts.append(self.caller.call(msgs, schema, max_tokens=self.MAX_TOKENS, name="e2e"))
+        data = attempts[-1].data
+        if data is not None:
+            status = {self._sensor(k): data[k] for k in keys}
+            isolate = [k for k in data.get("isolate", []) if k in keys]
+            self.isolated, self.note = list(dict.fromkeys(isolate)), str(data.get("note", ""))
+            iso = [self._sensor(k) for k in self.isolated]
+            final_state = "degraded" if iso else "healthy"
+            faulty = [s for s, v in status.items() if v == "faulty"]
+            pred = iso[0] if iso else (faulty[0] if faulty else "none")
+            diag = Diagnosis("fault" if pred != "none" else "ok", pred, float(data["confidence"]),
+                             data.get("fault_type"), self.note)
+        else:  # no usable answer after re-asking: keep the isolation, report an unresolved fault (shield: stop)
+            status, iso, final_state, pred, diag = {}, [self._sensor(k) for k in self.isolated], "unresolved", \
+                "agent", None
+        result = RecoveryResult(steps, final_state, iso, diag)
+        extra = {"attempts": [attempt_record(a) for a in attempts], "status": status, "isolate": iso,
+                 "note": self.note}
+        return {"e2e_full": MethodOutput(diag, data is not None, pred != "none", pred, recovery=result,
+                                         action=shield(result), n_calls=len(attempts),
+                                         latency_s=sum(a.latency_s for a in attempts), extra=extra)}
+
+
 class B0:
     """No monitor: always continue."""
 
@@ -445,7 +505,7 @@ def build_methods(names: list[str], client: VLMClient | None, cfg: dict) -> list
     """One object per method family; each keeps its own per-run state."""
     methods: list = []
     variant_names = tuple(f"{v}_{k}" for v in VLMVariant.VARIANTS for k in ("detect", "full"))
-    known = ("B0", "B1", "B2", "B3", "ours_detect", "ours_full", "checks_only", "imgflag_checks_full", *variant_names)
+    known = ("B0", "B1", "B2", "B3", "ours_detect", "ours_full", "checks_only", "imgflag_checks_full", "e2e_full", *variant_names)
     unknown = [n for n in names if n not in known]
     if unknown:
         raise ValueError(f"unknown methods: {unknown}")
@@ -455,6 +515,8 @@ def build_methods(names: list[str], client: VLMClient | None, cfg: dict) -> list
         methods.append(ChecksOnly(cfg))
     if "imgflag_checks_full" in names:
         methods.append(ImageFlagChecks(client, cfg))
+    if "e2e_full" in names:
+        methods.append(E2EMonitor(client, cfg))
     methods += [TextChain(n, client) for n in ("B1", "B2", "B3") if n in names]
     ours = tuple(n for n in ("ours_detect", "ours_full") if n in names)
     if ours:

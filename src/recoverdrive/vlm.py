@@ -639,3 +639,64 @@ def image_check_messages(mosaic: dict, prev_mosaic: dict | None) -> list[dict]:
         content += [{"type": "text", "text": "Image 2: previous frame (0.5 s earlier), same layout."}, prev_mosaic]
     content.append({"type": "text", "text": IMAGE_CHECK_GUIDE})
     return [{"role": "system", "content": VARIANT_SYSTEM}, {"role": "user", "content": content}]
+
+
+# --- End-to-end VLM monitor (option 2, 2026-11-22): no SAM 3, no checks, no recovery controller -------------------
+
+E2E_SYSTEM = (
+    "You are the complete sensor-health monitor of an autonomous vehicle with six cameras and one roof LiDAR. There is "
+    "no other fault-detection code: every 0.5 s you look at the raw sensor data yourself and decide which sensors the "
+    "vehicle may use. At most one sensor is faulty at a time. Respond only with the requested JSON."
+)
+
+E2E_FAULTS = (
+    "Faults to look for. Camera: a tile that shows another camera's view or the same picture as another tile (wrong "
+    "viewpoint); a tile that is tilted, rotated or shifted (misalignment); a tile that is black, washed out, or "
+    "unrecognizable from blur or noise (degraded image); a tile identical to the previous frame while the scene moves "
+    "(frozen image). LiDAR: an empty wedge, far fewer points than nominal, a cloud that is shifted or rotated, or no "
+    "points."
+)
+
+E2E_JOB = (
+    "Your job in this frame:\n"
+    "1. Judge every sensor: ok, suspect (something may be wrong; look again next frame) or faulty (clearly wrong).\n"
+    "2. Decide which sensors to isolate (the vehicle stops using them). Isolate a sensor you judge faulty. Keep an "
+    "isolated sensor isolated while it still looks wrong; restore it (leave it out of the list) once it looks healthy "
+    "again. Do not isolate on a single weak doubt: mark it suspect and check it again in the next frame.\n"
+    "3. Write a short note for yourself for the next frame (what you are watching).\n\n"
+    "Return JSON with: analysis (your step-by-step reasoning, at most about 120 words), one field per sensor with ok, "
+    "suspect or faulty, fault_type, isolate (the list of sensors to isolate, may be empty), confidence in your "
+    "judgment (0 to 1), and note (one short sentence)."
+)
+
+
+def e2e_keys(cameras: list[str]) -> list[str]:
+    return [*cameras, "LIDAR_TOP"]
+
+
+def e2e_schema(cameras: list[str]) -> dict:
+    keys = e2e_keys(cameras)
+    props: dict = {"analysis": {"type": "string"}}
+    props.update({k: {"type": "string", "enum": ["ok", "suspect", "faulty"]} for k in keys})
+    props.update({"fault_type": {"type": "string", "enum": FAULT_TYPES},
+                  "isolate": {"type": "array", "items": {"type": "string", "enum": keys}},
+                  "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+                  "note": {"type": "string"}})
+    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
+
+
+def e2e_messages(mosaic: dict, prev_mosaic: dict | None, bev: dict, n_points: int, prev_points: int | None,
+                 nominal_points: int | None, isolated: list[str], note: str | None) -> list[dict]:
+    """One call per frame: the raw data, the raw LiDAR point counts and the monitor's own state from the last frame."""
+    content = _frame_images(mosaic, prev_mosaic, bev)
+    prev = "n/a" if prev_points is None else str(prev_points)
+    nominal = f", nominal for this sensor about {nominal_points}" if nominal_points else ""
+    if note is None and not isolated:
+        state = "This is the first frame of the drive: no sensor is isolated."
+    else:
+        state = (f"Your state after the previous frame: isolated sensors: {', '.join(isolated) or 'none'}. "
+                 f"Your note: {note or '(none)'}")
+    text = "\n\n".join([f"LiDAR point count: {n_points} now, {prev} in the previous sweep{nominal}.", state,
+                        HEALTHY_SENSORS, E2E_FAULTS, E2E_JOB])
+    return [{"role": "system", "content": E2E_SYSTEM}, {"role": "user", "content": [*content, {"type": "text",
+                                                                                              "text": text}]}]
