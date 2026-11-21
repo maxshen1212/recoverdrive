@@ -26,6 +26,7 @@ from recoverdrive.vlm import (
     VLMClient,
     camera_observe_messages,
     decide_messages,
+    e2e_cam_messages,
     e2e_keys,
     e2e_messages,
     e2e_schema,
@@ -383,8 +384,14 @@ class E2EMonitor:
 
     names = ("e2e_full",)
     MAX_TOKENS = 700
+    MODES: ClassVar[dict[str, tuple[bool, bool]]] = {  # name -> (cameras only + LiDAR point-count rules, night guide)
+        "e2e_full": (False, False), "e2ecam_full": (True, False), "e2ecam_night_full": (True, True)}
+    LIDAR_RULES: ClassVar[tuple[str, ...]] = ("lidar:low_points", "lidar:point_drop", "lidar:sector_gap")
 
-    def __init__(self, client: VLMClient, cfg: dict):
+    def __init__(self, client: VLMClient, cfg: dict, name: str = "e2e_full"):
+        self.name = name
+        self.names = (name,)
+        self.cams_only, self.night_guide = self.MODES[name]
         self.caller = AgentCaller(client)
         self.cfg = cfg
         self.max_reask = RecoveryConfig(**cfg.get("recovery", {})).max_reask
@@ -398,13 +405,22 @@ class E2EMonitor:
     def step(self, ctx: FrameContext) -> dict[str, MethodOutput]:
         self.caller.new_frame(ctx.agent_fault)
         cams = [s.split(":", 1)[1] for s in ctx.sensors if s.startswith("camera:")]
-        keys = e2e_keys(cams)
-        lidar, prev = ctx.frame.lidar, ctx.prev_frame
-        n_points = 0 if lidar is None else len(lidar.points)
-        prev_points = None if prev is None or prev.lidar is None else len(prev.lidar.points)
-        msgs = e2e_messages(ctx.mosaic, ctx.prev_mosaic, ctx.bev, n_points, prev_points,
-                            self.cfg["data"].get("nominal_lidar_points"), [k for k in self.isolated], self.note)
-        schema = e2e_schema(cams)
+        if self.cams_only:  # the VLM judges the cameras; three point-count rules judge the LiDAR
+            keys = list(cams)
+            msgs = e2e_cam_messages(ctx.mosaic, ctx.prev_mosaic, list(self.isolated), self.note, self.night_guide)
+            schema = e2e_schema(cams)
+            del schema["properties"]["LIDAR_TOP"]
+            schema["properties"]["isolate"]["items"]["enum"] = keys
+            schema["required"] = list(schema["properties"])
+        else:
+            keys = e2e_keys(cams)
+            lidar, prev = ctx.frame.lidar, ctx.prev_frame
+            n_points = 0 if lidar is None else len(lidar.points)
+            prev_points = None if prev is None or prev.lidar is None else len(prev.lidar.points)
+            msgs = e2e_messages(ctx.mosaic, ctx.prev_mosaic, ctx.bev, n_points, prev_points,
+                                self.cfg["data"].get("nominal_lidar_points"), list(self.isolated), self.note)
+            schema = e2e_schema(cams)
+        lidar_rule = self.cams_only and any(f in self.LIDAR_RULES for f in ctx.check.report.flags)
         attempts = [self.caller.call(msgs, schema, max_tokens=self.MAX_TOKENS, name="e2e")]
         steps: list[str] = []
         while not attempts[-1].valid and len(attempts) <= self.max_reask:
@@ -415,19 +431,21 @@ class E2EMonitor:
             status = {self._sensor(k): data[k] for k in keys}
             isolate = [k for k in data.get("isolate", []) if k in keys]
             self.isolated, self.note = list(dict.fromkeys(isolate)), str(data.get("note", ""))
-            iso = [self._sensor(k) for k in self.isolated]
+            iso = [self._sensor(k) for k in self.isolated] + (["lidar"] if lidar_rule else [])
+            if lidar_rule:
+                status["lidar"] = "faulty"
             final_state = "degraded" if iso else "healthy"
             faulty = [s for s, v in status.items() if v == "faulty"]
             pred = iso[0] if iso else (faulty[0] if faulty else "none")
             diag = Diagnosis("fault" if pred != "none" else "ok", pred, float(data["confidence"]),
                              data.get("fault_type"), self.note)
         else:  # no usable answer after re-asking: keep the isolation, report an unresolved fault (shield: stop)
-            status, iso, final_state, pred, diag = {}, [self._sensor(k) for k in self.isolated], "unresolved", \
-                "agent", None
+            status, iso, final_state, pred, diag = {}, [self._sensor(k) for k in self.isolated] + (
+                ["lidar"] if lidar_rule else []), "unresolved", "agent", None
         result = RecoveryResult(steps, final_state, iso, diag)
         extra = {"attempts": [attempt_record(a) for a in attempts], "status": status, "isolate": iso,
                  "note": self.note}
-        return {"e2e_full": MethodOutput(diag, data is not None, pred != "none", pred, recovery=result,
+        return {self.name: MethodOutput(diag, data is not None, pred != "none", pred, recovery=result,
                                          action=shield(result), n_calls=len(attempts),
                                          latency_s=sum(a.latency_s for a in attempts), extra=extra)}
 
@@ -505,7 +523,8 @@ def build_methods(names: list[str], client: VLMClient | None, cfg: dict) -> list
     """One object per method family; each keeps its own per-run state."""
     methods: list = []
     variant_names = tuple(f"{v}_{k}" for v in VLMVariant.VARIANTS for k in ("detect", "full"))
-    known = ("B0", "B1", "B2", "B3", "ours_detect", "ours_full", "checks_only", "imgflag_checks_full", "e2e_full", *variant_names)
+    known = ("B0", "B1", "B2", "B3", "ours_detect", "ours_full", "checks_only", "imgflag_checks_full",
+             *E2EMonitor.MODES, *variant_names)
     unknown = [n for n in names if n not in known]
     if unknown:
         raise ValueError(f"unknown methods: {unknown}")
@@ -515,8 +534,7 @@ def build_methods(names: list[str], client: VLMClient | None, cfg: dict) -> list
         methods.append(ChecksOnly(cfg))
     if "imgflag_checks_full" in names:
         methods.append(ImageFlagChecks(client, cfg))
-    if "e2e_full" in names:
-        methods.append(E2EMonitor(client, cfg))
+    methods += [E2EMonitor(client, cfg, n) for n in E2EMonitor.MODES if n in names]
     methods += [TextChain(n, client) for n in ("B1", "B2", "B3") if n in names]
     ours = tuple(n for n in ("ours_detect", "ours_full") if n in names)
     if ours:

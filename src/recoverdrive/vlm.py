@@ -700,3 +700,64 @@ def e2e_messages(mosaic: dict, prev_mosaic: dict | None, bev: dict, n_points: in
                         HEALTHY_SENSORS, E2E_FAULTS, E2E_JOB])
     return [{"role": "system", "content": E2E_SYSTEM}, {"role": "user", "content": [*content, {"type": "text",
                                                                                               "text": text}]}]
+
+
+# Experiment 1 (2026-11-22): the VLM judges only the cameras; three point-count rules judge the LiDAR (no SAM 3, no
+# projection of LiDAR objects, no ground-truth boxes). Experiment 2 adds E2E_NIGHT against night false alarms.
+
+E2E_CAM_SYSTEM = (
+    "You are the camera-health monitor of an autonomous vehicle with six cameras. There is no other camera "
+    "fault-detection code: every 0.5 s you look at the camera images yourself and decide which cameras the vehicle "
+    "may use (separate code checks the LiDAR). At most one camera is faulty at a time. Respond only with the "
+    "requested JSON."
+)
+
+E2E_CAM_HEALTHY = (
+    "A healthy camera shows a sharp, plausible view for its mounting direction (CAM_FRONT: the road ahead; CAM_BACK: "
+    "the road behind; the side cameras: the sides), different from the other cameras, and it changes from frame to "
+    "frame while the vehicle or the scene moves. Night, rain, glare, motion blur and empty roads are normal."
+)
+
+E2E_CAM_FAULTS = (
+    "Faults to look for: a tile that shows another camera's view or the same picture as another tile (wrong "
+    "viewpoint); a tile that is tilted, rotated or shifted (misalignment); a tile that is black, washed out, or "
+    "unrecognizable from blur or noise (degraded image); a tile identical to the previous frame while the scene moves "
+    "(frozen image)."
+)
+
+E2E_NIGHT = (
+    "Night and low light: at night every camera is dark, grainy and blurred, with glare from lights, and side or rear "
+    "cameras can be almost black where there are no lights. This is normal and is not a fault. At night, call a camera "
+    "faulty only if it is clearly different from the other cameras of the same frame (for example completely black "
+    "while the others show lights and road), or wrong in a way darkness cannot cause: another camera's view, a tilted "
+    "or shifted picture, or a picture identical to the previous frame while the other cameras show the scene moving."
+)
+
+E2E_CAM_JOB = (
+    "Your job in this frame:\n"
+    "1. Judge every camera: ok, suspect (something may be wrong; look again next frame) or faulty (clearly wrong).\n"
+    "2. Decide which cameras to isolate (the vehicle stops using them). Isolate a camera you judge faulty. Keep an "
+    "isolated camera isolated while it still looks wrong; restore it (leave it out of the list) once it looks healthy "
+    "again. Do not isolate on a single weak doubt: mark it suspect and check it again in the next frame.\n"
+    "3. Write a short note for yourself for the next frame (what you are watching).\n\n"
+    "Return JSON with: analysis (your step-by-step reasoning, at most about 120 words), one field per camera with ok, "
+    "suspect or faulty, fault_type, isolate (the list of cameras to isolate, may be empty), confidence in your "
+    "judgment (0 to 1), and note (one short sentence)."
+)
+
+
+def e2e_cam_messages(mosaic: dict, prev_mosaic: dict | None, isolated: list[str], note: str | None,
+                     night_guide: bool = False) -> list[dict]:
+    content: list[dict] = [{"type": "text", "text": "Image 1: current frame, all cameras."}, mosaic]
+    if prev_mosaic is not None:
+        content += [{"type": "text", "text": "Image 2: previous frame (0.5 s earlier), same layout."}, prev_mosaic]
+    else:
+        content += [{"type": "text", "text": "(No previous frame: this is the first frame.)"}]
+    if note is None and not isolated:
+        state = "This is the first frame of the drive: no camera is isolated."
+    else:
+        state = (f"Your state after the previous frame: isolated cameras: {', '.join(isolated) or 'none'}. "
+                 f"Your note: {note or '(none)'}")
+    parts = [state, E2E_CAM_HEALTHY, E2E_CAM_FAULTS, *([E2E_NIGHT] if night_guide else []), E2E_CAM_JOB]
+    return [{"role": "system", "content": E2E_CAM_SYSTEM},
+            {"role": "user", "content": [*content, {"type": "text", "text": "\n\n".join(parts)}]}]
