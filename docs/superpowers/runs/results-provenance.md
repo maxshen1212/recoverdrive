@@ -113,9 +113,9 @@ Tag: `results/pramr-test` (`aaef26f`).
 
 Two analyses for the report appendix, both on the dev split (no test-split run). A.1 is checks-only and cache-only (no
 VLM, no GPU). A.2 ran on 2026-11-21 with three VLM servers (vLLM 0.32.0, `scripts/serve_vlm.sh`); its code is on the
-local branch `e2e-vlm`, which is not on `main` or GitHub, so the Note below about ancestors of `main` does not cover
-it. Both are compared with `eval/dev_checks_only` (`8f49275`, above) on the same frames (same scene, fault, seed and
-frame index).
+branch `e2e-vlm`, which is on GitHub (pushed 2026-12-07) but not merged into `main`, so the Note below about ancestors
+of `main` does not cover it. Both are compared with `eval/dev_checks_only` (`8f49275`, above) on the same frames (same
+scene, fault, seed and frame index).
 
 | Result | Path (under `outputs/`) | Commit | Source |
 |---|---|---|---|
