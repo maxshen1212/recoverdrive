@@ -27,7 +27,7 @@ Codes such as E1 or C1 are explained in the glossary at the end.
 
 **Done (2026-11-15).** Results in `report_figures/tables.md` (S1–S5), the report Doc, and the provenance file.
 - Checks-only baseline: on sensor faults it matches Ours-full (F1 0.714 for both, difference 0.000 [−0.001, 0.002];
-  same false alarms; sensor accuracy 0.933 vs 0.918). Ours-full's higher pooled F1 (0.77 vs 0.60) is the agent faults,
+  same false alarms; sensor accuracy 0.933 vs 0.918). Ours-full's higher pooled F1 (0.76 vs 0.60) is the agent faults,
   which a monitor without a VLM cannot have. **On this benchmark the VLM confirms the flags and adds no detection or
   fallback quality of its own.**
 - Bootstrap: every Ours-full − B1/B2/B3 interval excludes 0 (F1 +0.15 to +0.18; false alarm −0.23 to −0.73).

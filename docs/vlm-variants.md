@@ -12,9 +12,10 @@ Two earlier results show that, in the frozen system, the VLM adds little of its 
 
 The frozen prompt tells the VLM "The deterministic checks are reliable" and asks it to use the images only to
 confirm a flagged sensor, so it follows the checks, including their false alarms and misses. The falsification
-triage puts the remaining errors in the checks' evidence: false alarms on clean frames, faults below the detection
-limit, and cameras with fewer than two reference objects (assumption AS3). A VLM that judges the raw images itself
-could, in principle, cover these cases.
+triage puts most of the remaining errors in the checks' evidence: false alarms on clean frames, faults below the
+detection limit, and cameras with fewer than two reference objects (assumption AS3); the rest (116 of 814 violating
+trials) come from design choices or label boundaries. A VLM that judges the raw images itself could, in principle,
+cover the evidence cases.
 
 ## The variants
 
