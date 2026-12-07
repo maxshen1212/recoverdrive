@@ -41,7 +41,8 @@ launcher, and demo recording in `run_e3.py`. No change affects any number above.
 
 ### Step 1 results (2026-11-15, branch `step1-report-completeness`)
 
-Every run below records its commit and `dirty: false` in its own `meta.json` / output JSON (`git_state`).
+Every run below records its commit in its own `meta.json` / output JSON (`git_state`), with `dirty: false` except the
+bootstrap intervals (see that row).
 
 | Result | Path (under `outputs/` unless noted) | Commit | Source |
 |---|---|---|---|
@@ -49,7 +50,7 @@ Every run below records its commit and `dirty: false` in its own `meta.json` / o
 | **Checks-only on the test split** (3 seeds, all faults) | `eval/test_checks_only/` | `3483460` | Recorded. Flags identical to `test_final` on 4830/4830 frames. |
 | 4B + VLM gate (offline replay of the 4B test run) | `eval/test_abl_4b/ablation_replay.{md,json}` | `ca7a200` | Recorded (replay reproduces 4830/4830). |
 | E4 re-timed, 8B and 4B (dev scene-0061) | `eval/e4_ours_8b_v2/`, `eval/e4_ours_4b/`; `e4_8b_v2/`, `e4_4b/` | `3483460` | Recorded. |
-| Bootstrap intervals | `report_figures/bootstrap.{md,json}` (repo root, not tracked) | `3483460` | Recorded in the JSON. |
+| Bootstrap intervals (`test_final`, `test_checks_only`, `test_pramr`) | `report_figures/bootstrap.{md,json}` (repo root, not tracked) | `aaef26f` (dirty) | Recorded in the JSON. Rewritten on 2026-11-21 (22:23) with `test_pramr` added. The bootstrap code (`scripts/bootstrap_ci.py`, `src/recoverdrive/bootstrap.py`) is unchanged since `50d0da3` (2026-11-15), an ancestor of `aaef26f`, so the uncommitted files were elsewhere, most likely the docs and `scripts/make_figures.py` committed 5 min later in `ace0dba`. A rerun from the committed code on 2026-12-07 reproduces all 65 rows. The older `bootstrap_test_final.{md,json}` (`test_final` only) records `aada349`; it was written 10 s before `50d0da3` committed the then-untracked bootstrap code. |
 | Step 1 tables S1–S5 | `report_figures/tables.md`, key `step1` of `summary.json` | branch head | `scripts/make_figures.py`; old keys unchanged. |
 
 Tag: `results/checks-only-test` (`3483460`).
@@ -65,7 +66,7 @@ records its commit in its JSON or `meta.json`.
 | Shield and controller verification (SH1–SH7, RC1–RC6; named S1–S7, C1–C6 before 2026-11-24) | `report_figures/formal.{md,json}` | `dae580a` (first run `3c3f707`) | Recorded; same results, new labels. |
 | nuScenes falsification, CPU faults (C1, C4, L1, L2, L4; 2,400 trials, checks-only, dev) | `falsify/nuscenes_cpu_v1/` | `fbd56ff` | Recorded (`meta.json`, `summary.md`). |
 | Falsification triage | `falsify/nuscenes_cpu_v1/triage.{md,json}` | `20ebeb8` | Recorded. |
-| Assurance case figure | `docs/media/assurance_case.png` (tracked) | `20ebeb8` | `scripts/make_assurance_figure.py` from the files above. |
+| Assurance case figure | `docs/media/assurance_case.png` (tracked) | `20ebeb8`; redrawn on 2026-12-07 with the corrected claims (G0, Sn2, Sn4, Sn5) | `scripts/make_assurance_figure.py` from the files above; since 2026-12-07 also `report_figures/summary.json` (A1–A3 unnecessary fallback). |
 
 Tags: `results/requirements-logs` (`38707da`), `results/formal-proofs` (`3c3f707`), `results/falsification-nuscenes-cpu` (`fbd56ff`).
 
@@ -107,6 +108,55 @@ Run log `docs/superpowers/runs/2026-11-22-pramr-baseline.md`. Server gvl2, CUDA 
 | **PRAM-R-style baseline on the test split** (3 seeds, all faults) | `eval/test_pramr/` | `aaef26f` | Recorded. Flags identical to `test_final` on 4830/4830 frames; replay exact 4830/4830. The process was killed once at 102/120 runs (no error in the log) and resumed under the same tag and commit; the 18 partial runs restarted from frame 0 with cached answers. vLLM: the CUDA 12 build of 2026-11-21 (`test_final` used the CUDA 13 build of the same versions). Reference ranges: `configs/pramr_reference.yaml` (`88c3775`). |
 
 Tag: `results/pramr-test` (`aaef26f`).
+
+### Report appendix analyses (added 2026-12-07)
+
+Two analyses for the report appendix, both on the dev split (no test-split run). A.1 is checks-only and cache-only (no
+VLM, no GPU). A.2 ran on 2026-11-21 with three VLM servers (vLLM 0.32.0, `scripts/serve_vlm.sh`); its code is on the
+local branch `e2e-vlm`, which is not on `main` or GitHub, so the Note below about ancestors of `main` does not cover
+it. Both are compared with `eval/dev_checks_only` (`8f49275`, above) on the same frames (same scene, fault, seed and
+frame index).
+
+| Result | Path (under `outputs/`) | Commit | Source |
+|---|---|---|---|
+| **A.1 two cameras vs six:** checks-only watching only CAM_FRONT and CAM_BACK (dev, seeds 0–2, faults C1–C4, L1, L2, L4; 126 runs, 5,103 frames) | `eval/analysis_2cam/dev_2cam/` | `f6f6983` (`main`) | Inferred. Ran 2026-12-05 with `two_cam.py`, now `scripts/camera_subset.py`; the script records no commit. `main` was at `f6f6983` with no uncommitted changes in `src/`. Faults are planned with all six cameras, so frames and labels equal `eval/dev_checks_only` on 5103/5103 frames. |
+| A.1 check: the same script watching all six cameras (dev, seed 0) | `eval/analysis_2cam/dev_6cam_rerun/` | `f6f6983` (`main`) | Inferred, as above. Labels, flags and actions identical to `eval/dev_checks_only` on 1701/1701 frames. |
+| A.1 comparison table | `eval/analysis_2cam/summary.txt` | `f6f6983` (`main`) | `two_cam_metrics.py`, now `scripts/camera_subset_metrics.py`; six-camera side `eval/dev_checks_only` (seeds 0–2). The repo script reproduces the file byte for byte (2026-12-07). |
+| **A.2 end-to-end VLM monitor** `e2e_full` (no SAM 3, no checks, no recovery controller; the VLM detects, isolates and restores sensors, the shield acts): Qwen/Qwen3-VL-8B-Instruct, Qwen/Qwen3-VL-32B-Instruct-FP8, Qwen/Qwen3.8-27B-FP8 | `eval/e2e_test_{8b,32b,q38}/` | `387ea3f` (dirty) | Recorded. The uncommitted `e2e_full` code was committed as `5a9a126` (branch `e2e-vlm`); `9dad71e` keeps `e2e_full` unchanged. Scenes scene-0061 and scene-1077, seed 0, faults C1–C4, L1, L2, L4: 14 runs, 560 frames per model. Models from `outputs/logs/vllm_e2e_{8b,32b,q38}.log`. |
+| A.2 cameras only, `e2ecam_full` (the VLM judges the cameras; three LiDAR point-count rules judge the LiDAR): 32B and Qwen3.8 | `eval/e2ecam_{32b,q38}/` | `9dad71e` (branch `e2e-vlm`) | Recorded (clean). The same 560 frames. |
+| A.2 cameras only with a night guide, `e2ecam_night_full`: 32B and Qwen3.8 | `eval/e2ecamN_{32b,q38}/` | `9dad71e` (branch `e2e-vlm`) | Recorded (clean). Scenes scene-0061, scene-1077 and scene-1100: 21 runs, 840 frames per model. |
+
+The metrics of each A.2 run are in its `summary.md`; the checks-only reference is `eval/dev_checks_only` restricted to
+the same runs. No `results/*` tags for these runs.
+
+Reproduce (from the repository root, after `source scripts/env.sh`):
+
+```bash
+# A.1 (main; CPU only; SAM 3 detections from outputs/cache/eval.sqlite, a cache miss stops the run)
+uv run python scripts/camera_subset.py --cameras CAM_FRONT CAM_FRONT_LEFT CAM_FRONT_RIGHT CAM_BACK CAM_BACK_LEFT \
+    CAM_BACK_RIGHT --seeds 0 --out outputs/eval/analysis_2cam/dev_6cam_rerun
+uv run python scripts/camera_subset.py --cameras CAM_FRONT CAM_BACK --out outputs/eval/analysis_2cam/dev_2cam
+uv run python scripts/camera_subset_metrics.py outputs/eval/dev_checks_only outputs/eval/analysis_2cam/dev_2cam \
+    > outputs/eval/analysis_2cam/summary.txt
+
+# A.2 (git checkout 9dad71e, branch e2e-vlm; pin a free GPU per server with CUDA_VISIBLE_DEVICES)
+VLM_PORT=8001 ./scripts/serve_vlm.sh                                                     # Qwen/Qwen3-VL-8B-Instruct
+VLM_MODEL=Qwen/Qwen3-VL-32B-Instruct-FP8 VLM_SERVED_NAME=qwen3-vl-32b-fp8 VLM_PORT=8002 VLM_GPU_UTIL=0.9 \
+    ./scripts/serve_vlm.sh
+VLM_MODEL=Qwen/Qwen3.8-27B-FP8 VLM_SERVED_NAME=qwen3.8-27b-fp8 VLM_PORT=8003 VLM_GPU_UTIL=0.9 \
+    ./scripts/serve_vlm.sh --max-num-seqs 64
+run() {  # tag method port served-model scene...; the other arguments are the same in every meta.json
+  uv run python scripts/run_eval.py --config configs/eval.yaml --split dev --faults C1 C2 C3 C4 L1 L2 L4 --seeds 0 \
+      --workers 14 --tag "$1" --methods "$2" --vlm-url "http://127.0.0.1:$3/v1" --vlm-model "$4" --scenes "${@:5}"
+}
+run e2e_test_8b  e2e_full          8001 qwen3-vl-8b-instruct scene-0061 scene-1077
+run e2e_test_32b e2e_full          8002 qwen3-vl-32b-fp8     scene-0061 scene-1077
+run e2e_test_q38 e2e_full          8003 qwen3.8-27b-fp8      scene-0061 scene-1077
+run e2ecam_32b   e2ecam_full       8002 qwen3-vl-32b-fp8     scene-0061 scene-1077
+run e2ecam_q38   e2ecam_full       8003 qwen3.8-27b-fp8      scene-0061 scene-1077
+run e2ecamN_32b  e2ecam_night_full 8002 qwen3-vl-32b-fp8     scene-0061 scene-1077 scene-1100
+run e2ecamN_q38  e2ecam_night_full 8003 qwen3.8-27b-fp8      scene-0061 scene-1077 scene-1100
+```
 
 ## Notes
 

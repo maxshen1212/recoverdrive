@@ -95,7 +95,7 @@ The controller has 568 reachable states and 172,672 transitions, and all six pro
 - RC1: a confident fault isolates the sensor in the same step.
 - RC2: a sensor suspected in two consecutive steps is isolated.
 - RC3: an isolated sensor that is neither flagged nor suspected is restored.
-- RC4: when the VLM gives no valid answer, the deterministic flags decide.
+- RC4: when the VLM gives no valid answer, the controller isolates it.
 - RC5 and RC6: "degraded" and "healthy" are only reported when they are consistent.
 
 As a sanity check, switching off re-observation makes RC2 fail with a counterexample.
@@ -122,12 +122,13 @@ frames). This confirms that the STL encoding and the metric agree.
     to cross-check.
   - R1 also fails in 2 of the 12 runs.
 
-Treating each fault episode as one sample, the 95% Clopper–Pearson upper bound on the share of episodes with a missed
-fallback (Ours-full) is:
-- ≤ 4.6% for L1, L4 and the agent faults A1–A3 (no violation in 78–97 episodes each);
+Treating each fault episode as one sample, the 95% Clopper–Pearson upper bound on the share of episodes that violate
+R1 (a missed fallback that lasts two or more steps; Ours-full) is:
+- ≤ 4.6% for L1 and L4 (no violation in 78 and 97 episodes);
 - 16% for C4, 26–28% for C1–C3, and 34% for L2.
 
-These bounds hold for the tested fault distribution only.
+The agent faults A1–A3 are left out: under an agent fault, continuing is acceptable, so R1 cannot be violated. These
+bounds hold for the tested fault distribution only.
 
 ### Falsification
 
@@ -163,8 +164,9 @@ Random search found more only where violations are rare and scattered: C3 with R
 against 0), where the model TPE builds from its first trials leads it away from the few weak-blur cases. No search
 found an R1 violation for LiDAR dropout or LiDAR failure (L1, L4); those faults are always caught.
 
-**Triage.** We classified each of the 814 violating trials from its logged frame. Every one traces to one of three
-causes, and none to the recovery logic or the shield (both proven above):
+**Triage.** We classified each of the 814 violating trials from its logged frame. Every one traces to the checks'
+evidence, a stated assumption or a design choice, not to a bug in the decision logic (the shield and the recovery
+controller are proven above):
 - **The detection limit or the known false-alarm rate of the checks:** false alarms on clean frames (307 trials),
   a check that misses one frame of an active fault (141), faults too weak for the checks (116), other sensors
   flagged during or after the episode (29).
@@ -172,7 +174,8 @@ causes, and none to the recovery logic or the shield (both proven above):
 - **Design choices or label boundaries:** one step of recovery lag (65), temporal checks that compare with the
   still-faulty previous frame (36), levels at the low/medium label boundary (15).
 
-No repair was needed. The residual risk is in the monitor's evidence, not in its logic.
+No repair was needed. The residual risk is mostly in the monitor's evidence (593 trials) and in assumption AS3 (105);
+the other 116 trials come from design choices or label boundaries, none from a bug in the decision logic.
 
 **Replay with the VLM.** The 10 worst violating trials of each (fault, requirement) pair, replayed with Ours-full:
 212 of the 214 still violate the requirement (145 of 147 for C1, C4, L1, L2, L4; 67 of 67 for C2, C3). The frozen
@@ -185,25 +188,30 @@ a front fault; lead car: random 5, TPE 17; pedestrian: random 3, TPE 4) and one 
 (pedestrian, random search). Every violation is a rotated front camera (C2, 5–12°) that the checks did not detect:
 the checks isolate the camera in all 31 C1 runs and all 18 black-camera runs, but in only 7 of 74 rotation runs. In
 the collision, a 7.1° rotation starting 4 m before the trigger raised no flag; the TTC brake, which uses
-camera-confirmed objects while the camera is not isolated, fired at TTC 0.35 s and the car stopped 0.1 m too late.
+camera-confirmed objects while the camera is not isolated, fired at TTC 0.35 s, but the car was still moving at 1.2 m/s
+when it reached the pedestrian (gap −0.1 m).
 Replayed with Ours-full, the same scenario also collides. Misalignment is the weak spot in both data sources (test F1
 0.47 for C2), and the closed-loop search found a collision that E3, with C1 only, could not show.
 
 ## Assurance case (report Section 7)
 
 The figure shows the assurance case in Goal Structuring Notation (`docs/media/assurance_case.png`). The top claim
-(G0) is that, under the faults C1–C4, L1, L2, L4 and A1–A3 and within assumptions AS1–AS4, the vehicle meets R1–R6.
+(G0) is that, under the faults C1–C4, L1, L2, L4 and A1–A3 and within assumptions AS1–AS4, the vehicle meets R1–R6
+whenever the monitor detects the fault correctly; the violations caused by detection errors are measured and bounded
+(G2).
 
 The argument splits into four parts:
 - **G1, the shield:** proven by exhaustive checking (SH1–SH5, SH7). It holds under the assumption that the fault is
   detected (node AS5); SH6a and SH6b show that this assumption is needed.
 - **G2, the monitor's detection:** measured on the frozen test split. Missed fallback occurs on 5.3% of frames, and
-  per fault type the episode-level bounds are given above.
+  the 95% Clopper–Pearson upper bound on the share of episodes that violate R1 is at most 34% per sensor fault type
+  (bounds above).
 - **G3, the requirements:** checked on every logged run, and searched for violations by falsification. Each violation
-  class is traced to a cause: a detection limit of the checks, a violated assumption, or a design choice or label
-  boundary. None is a bug.
-- **G4, failures of the VLM itself:** contained by the rule-based fallback (RC4, proven). On the test split, the
-  agent-fault episodes (A1–A3) show no missed fallback.
+  class traces to the checks' evidence, a stated assumption, or a design choice or label boundary, not to a bug in
+  the decision logic.
+- **G4, failures of the VLM itself:** when the VLM gives no valid answer, the controller isolates it (RC4, proven). On
+  the test split, recovery lowers unnecessary fallbacks in the A1–A3 runs from 54% of frames (Ours-detect) to 8%
+  (Ours-full). Missed fallbacks cannot occur under agent faults, because continuing is acceptable.
 
 The weakest link is G2. The guarantee holds only as far as the monitor detects faults, and the residual risk sits in
 low-severity image faults, small calibration shifts, and cameras without reference objects. The falsification results

@@ -10,7 +10,7 @@ its text-chain reasoning is re-implemented here as baselines B1–B3.
 
 ## Results and next steps
 
-On the nuScenes-mini test split (10 injected fault types, 3 seeds), RecoverDrive reaches F1 0.77 with a 12 %
+On the nuScenes-mini test split (10 injected fault types, 3 seeds), RecoverDrive reaches F1 0.76 with a 12 %
 false-alarm rate; the DriveAgent-style baselines on the same model reach 0.58–0.61 with 35–85 % false alarms. In
 CARLA, a faulty front camera caused a collision in 7 of 12 runs without the monitor and in 0 of 12 with it.
 
@@ -24,9 +24,10 @@ surveyed in [docs/related-work.md](docs/related-work.md).
 **Requirements, proofs and falsification.** Six requirements (R1–R6) are written in Signal Temporal Logic and checked
 on every logged run; the shield and the recovery controller are proven correct by exhaustive checking. Guided
 falsification (Optuna TPE) finds about three times as many requirement-violating fault settings as random injection
-(614 against 200 of 1,680 trials each), and in CARLA it found a collision caused by a 7° front-camera rotation that
-the checks miss. Every violation traces to the detection limit of the checks or a stated assumption, not to a logic
-bug: see [docs/requirements-and-verification.md](docs/requirements-and-verification.md). The variables of every
+(614 against 200 of 1,680 trials each). In CARLA, falsification found a collision (by random sampling) caused by a 7°
+front-camera rotation that the checks miss. Every violation traces to the checks' evidence, a stated assumption or a
+design choice, not to a bug in the decision logic: see
+[docs/requirements-and-verification.md](docs/requirements-and-verification.md). The variables of every
 experiment are listed in [docs/experiments.md](docs/experiments.md), and the data flow in
 [docs/media/dataflow.png](docs/media/dataflow.png).
 
