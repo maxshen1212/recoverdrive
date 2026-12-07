@@ -38,7 +38,7 @@ CARLA runs perception every 0.5 s). The signals are:
 | R2 | No unnecessary fallback | G( a ≤ allow ) |
 | R3 | Recovery: back to "continue" within 2 steps after a fault ends | G( fault_end → F[0,2] (a = continue ∨ fault) ) |
 | R4 | Front-camera fault: slow to ≤ 3.06 m/s within 3 s (CARLA) | G( front_onset → F[0,6] (speed ≤ 3.06) ) |
-| R5 | TTC below 2 s: stop within one step; no collision (CARLA) | G( (TTC < 2 → F[0,1] (a_applied = stop)) ∧ gap ≥ 0 ) |
+| R5 | TTC below 2 s: stop within one step; no collision (CARLA) | G( (TTC < 2 → F[0,1] (a_final = stop)) ∧ gap ≥ 0 ) |
 | R6 | No sensor is restored while it is still faulty | G( (fault_s ∧ iso_s) → X (iso_s ∨ ¬fault_s) ), for every sensor s |
 
 **Assumptions:**
