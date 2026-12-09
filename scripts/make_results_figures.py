@@ -41,6 +41,30 @@ VARIANTS = ("think_trust_full", "perceive_trust_full", "imgflag_full", "imgflag_
             "think_nochecks_full", "perceive_full", "perceive_nochecks_full", "percam_full")
 SENSOR_FAULTS = ["C1", "C2", "C3", "C4", "L1", "L2", "L4"]
 
+# The report Doc shows the two appendix figures (A2 per-fault heatmap, A3 replays) at a fixed size in points and swaps the
+# picture in place, so the pixel size, and with it the width/height ratio, must stay as it is. The dpi is chosen so that
+# the canvas is about as wide as the printed figure (A2 380 pt, A3 439.2 pt): a font size in the script is then close to
+# its printed size in points.
+A2_PX, A2_DPI = (1312, 851), 250
+A3_PX, A3_DPI = (1360, 576), 223
+BAR_HATCH = ("", "//", "..")
+# Names as the report writes them (Table A3); the shared NAMES above keep the arrows used by the other figures.
+REPORT_NAMES = {"checks_only": "Checks-only", "think_full": "Think", "think_nochecks_full": "Think, no checks",
+                "think_trust_full": "Think, trusting the checks", "perceive_full": "Perceive, then decide",
+                "perceive_nochecks_full": "Perceive, then decide, no checks",
+                "perceive_trust_full": "Perceive, then decide, trusting the checks",
+                "percam_full": "Per-sensor, then decide", "imgflag_full": "VLM image flag, then Ours",
+                "imgflag_checks_full": "VLM image flag, then checks-only"}
+
+
+def report_name(m: str) -> str:
+    return REPORT_NAMES.get(m, NAMES.get(m, m))
+
+
+def canvas(px: tuple[int, int], dpi: int) -> dict:
+    """Figure size and dpi that give exactly px pixels (the half pixel keeps float rounding from losing one)."""
+    return {"figsize": ((px[0] + 0.5) / dpi, (px[1] + 0.5) / dpi), "dpi": dpi}
+
 plt.rcParams.update({"font.size": 10, "axes.edgecolor": GRID, "axes.labelcolor": INK2, "xtick.color": INK2,
                      "ytick.color": INK2, "text.color": INK, "axes.facecolor": SURFACE, "figure.facecolor": SURFACE,
                      "savefig.facecolor": SURFACE, "axes.spines.top": False, "axes.spines.right": False})
@@ -199,7 +223,7 @@ def fig6_falsification(nus: list[dict], carla: list[dict]) -> None:
 
 
 def fig7_replays(tags: list[str]) -> None:
-    """Share of the checks' worst counterexamples a VLM method still violates, per requirement."""
+    """Share of the checks' worst counterexamples a VLM method still violates, per requirement (report Figure A3)."""
     data: dict[str, dict[str, list[int]]] = {}
     for tag in tags:
         for r in read_jsonl(Path("outputs/falsify") / f"nuscenes_{tag}" / "confirm.jsonl"):
@@ -208,27 +232,35 @@ def fig7_replays(tags: list[str]) -> None:
             acc[1] += not r["satisfied"]
     methods = list(data)
     specs = sorted({s for d in data.values() for s in d})
-    fig, ax = plt.subplots(figsize=(8.5, 3.6))
-    x = np.arange(len(specs))
-    w = 0.8 / len(methods)
-    for i, m in enumerate(methods):
-        vals = [data[m][s][1] / data[m][s][0] for s in specs]
-        bars = ax.bar(x + (i - (len(methods) - 1) / 2) * w, vals, w - 0.03, color=SLOTS[i], label=NAMES.get(m, m))
-        for b, s in zip(bars, specs):
-            n, v = data[m][s]
-            ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.02, f"{v}/{n}", ha="center", va="bottom",
-                    fontsize=8)
-    ax.set_xticks(x, [{"R1": "R1 missed", "R2": "R2 unnecessary", "R3": "R3 recovery", "R6": "R6 early restore"}
-                      .get(s, s) for s in specs])
-    ax.set_ylim(0, 1.25)
-    ax.set_ylabel("share still violated")
-    ax.grid(axis="y", color=GRID, lw=0.8)
-    ax.set_axisbelow(True)
-    ax.legend(frameon=False, loc="upper center", ncol=len(methods), bbox_to_anchor=(0.5, 1.02))
-    ax.set_title("The checks' worst counterexamples (214) replayed with VLM methods", fontsize=10.5, loc="left", pad=24)
-    fig.tight_layout()
-    fig.savefig(OUT / "fig7_replays.png", dpi=160)
-    plt.close(fig)
+    with plt.rc_context({"hatch.linewidth": 0.8}):
+        fig = plt.figure(**canvas(A3_PX, A3_DPI), layout="constrained")
+        ax = fig.add_subplot()
+        x = np.arange(len(specs))
+        w = 0.84 / len(methods)
+        for i, m in enumerate(methods):
+            vals = [data[m][s][1] / data[m][s][0] for s in specs]
+            # Hatches keep the three methods apart in a grayscale print; every bar also carries its count.
+            bars = ax.bar(x + (i - (len(methods) - 1) / 2) * w, vals, w - 0.03, color=SLOTS[i], hatch=BAR_HATCH[i % 3],
+                          edgecolor=SURFACE, linewidth=0, label=report_name(m))
+            for b, s in zip(bars, specs):
+                n, v = data[m][s]
+                ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.02, f"{v}/{n}", ha="center", va="bottom",
+                        fontsize=7)
+        ax.set_xticks(x, [{"R1": "R1 missed", "R2": "R2 unnecessary", "R3": "R3 recovery", "R6": "R6 early restore"}
+                          .get(s, s) for s in specs], fontsize=7)
+        # A share never exceeds 1: the axis, its ticks and its left spine stop at 1.0; the room above only holds labels.
+        ax.set_ylim(0, 1.13)
+        ax.set_yticks(np.linspace(0, 1, 6))
+        ax.spines["left"].set_bounds(0, 1)
+        ax.tick_params(labelsize=7, length=2.5)
+        ax.set_ylabel("share still violated", fontsize=7.5)
+        ax.grid(axis="y", color=GRID, lw=0.8)
+        ax.set_axisbelow(True)
+        ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), borderaxespad=0.3, ncol=len(methods), frameon=False,
+                  fontsize=7, handlelength=1.6, columnspacing=1.8)
+        fig.suptitle("The checks' worst counterexamples (214) replayed with VLM methods", x=0.01, ha="left", fontsize=8)
+        fig.savefig(OUT / "fig7_replays.png", dpi=A3_DPI)
+        plt.close(fig)
 
 
 def fig8_variants(rows: dict[str, dict], title: str, name: str) -> None:
@@ -324,28 +356,43 @@ def place_labels(fig, ax, xs, ys, texts, fontsize=8.5) -> None:
 BLUES = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
 
 
+def contrast_text(rgb) -> str:
+    """White or ink text, whichever has the larger contrast ratio on a cell of this color (also in grayscale)."""
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb[:3]]
+    lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    return "#ffffff" if 1.05 / (lum + 0.05) >= (lum + 0.05) / 0.0533 else INK
+
+
 def fig10_per_fault(pf: dict[str, dict[str, float]], faults: list[str], name: str) -> None:
-    """Per-fault F1 heatmap: one sequential hue, every cell labeled."""
+    """Per-fault F1 heatmap (report Figure A2): one sequential hue, every cell labeled, colour bar for F1."""
     from matplotlib.colors import LinearSegmentedColormap
 
     methods = [m for m in ("checks_only", "ours_full", *VARIANTS) if m in pf]
     vals = np.array([[pf[m].get(f) if pf[m].get(f) is not None else np.nan for f in faults] for m in methods])
     cmap = LinearSegmentedColormap.from_list("blues", BLUES)
-    fig, ax = plt.subplots(figsize=(8.2, 0.7 + 0.42 * len(methods)))
-    ax.imshow(vals, cmap=cmap, vmin=0, vmax=1, aspect="auto")
+    fig = plt.figure(**canvas(A2_PX, A2_DPI), layout="constrained")
+    ax = fig.add_subplot()
+    mesh = ax.pcolormesh(np.ma.masked_invalid(vals), cmap=cmap, vmin=0, vmax=1, edgecolors=SURFACE, linewidth=1.0)
+    ax.set_ylim(len(methods), 0)
     for i in range(len(methods)):
         for j in range(len(faults)):
             v = vals[i, j]
-            ax.text(j, i, "—" if np.isnan(v) else f"{v:.2f}", ha="center", va="center", fontsize=9,
-                    color="#ffffff" if not np.isnan(v) and v >= 0.55 else INK)
-    ax.set_xticks(range(len(faults)), faults)
-    ax.set_yticks(range(len(methods)), [NAMES.get(m, m) for m in methods])
-    ax.tick_params(length=0)
+            ax.text(j + 0.5, i + 0.5, "—" if np.isnan(v) else f"{v:.2f}", ha="center", va="center", fontsize=7,
+                    color=INK if np.isnan(v) else contrast_text(cmap(v)))
+    ax.set_xticks(np.arange(len(faults)) + 0.5, faults)
+    ax.set_yticks(np.arange(len(methods)) + 0.5, [report_name(m) for m in methods])
+    ax.tick_params(length=0, labelsize=7)
+    ax.set_xlabel("fault type", fontsize=7.5)
+    ax.set_ylabel("method", fontsize=7.5)
     for s in ax.spines.values():
         s.set_visible(False)
-    ax.set_title("F1 per fault type on the dev split (seed 0); darker is better", fontsize=10.5, loc="left")
-    fig.tight_layout()
-    fig.savefig(OUT / name, dpi=160)
+    cb = fig.colorbar(mesh, ax=ax, ticks=[0, 0.25, 0.5, 0.75, 1], fraction=0.05, pad=0.02, aspect=24)
+    cb.set_label("F1", fontsize=7.5)
+    cb.ax.tick_params(length=2, labelsize=7)
+    cb.ax.set_yticklabels(["0", "0.25", "0.5", "0.75", "1"])
+    cb.outline.set_visible(False)
+    fig.suptitle("F1 per fault type on the dev split (seed 0); darker is better", x=0.01, ha="left", fontsize=8)
+    fig.savefig(OUT / name, dpi=A2_DPI)
     plt.close(fig)
 
 

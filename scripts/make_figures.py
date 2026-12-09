@@ -1,4 +1,4 @@
-"""Figures and summary tables of all experiments. Reads finished runs; writes report_figures/ (not tracked).
+"""Figures and summary tables of all experiments. Reads finished runs; writes report_figures/ (not tracked) and the E1 heatmap to docs/media/ (tracked).
 
 Colors: the dataviz reference palette (light surface), categorical slots 1-4 in their validated order, the blue
 sequential ramp for the heatmap; every mark carries a value label, so identity never relies on color alone.
@@ -32,6 +32,7 @@ from recoverdrive.metrics import (
 from recoverdrive.runner import RunSpec, load_records
 
 OUT = Path("report_figures")
+MEDIA = Path("docs/media")
 SURFACE, INK, INK2, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 SLOTS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"]
 BLUES = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
@@ -69,25 +70,51 @@ def label_bars(ax, bars, values, fmt="{:.2f}", horizontal=False, errs=None):
                     va="bottom", fontsize=8.5, color=INK)
 
 
-def fig_e1(e1):
+def _luminance(rgb) -> float:
+    """WCAG relative luminance of an sRGB colour (components in 0..1)."""
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb[:3]]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def _contrast(bg, fg) -> float:
+    hi, lo = sorted((_luminance(bg), _luminance(fg)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def fig_e1(e1, out_paths=(OUT / "fig1_e1_f1.png", MEDIA / "e1_f1_heatmap.png")):
+    """E1 F1 heatmap. Report Figure 2 is printed 468 x 167.25 pt (ratio 2.798); the canvas is 7.0 x 2.505 in
+    (1400 x 501 px at 200 dpi, ratio 2.794), so a script font size f prints at f * 6.5 / 7.0 pt."""
+    from matplotlib.colors import to_rgb
+
     methods = ["B1", "B2", "B3", "ours_detect", "ours_full"]
     cols = FAULTS + ["all"]
     data = np.array([[row(e1, m, f)["F1"] or 0.0 for f in cols] for m in methods])
     cmap = LinearSegmentedColormap.from_list("blues", BLUES)
-    fig, ax = plt.subplots(figsize=(9.5, 3.4))
-    ax.imshow(data, cmap=cmap, vmin=0, vmax=1, aspect="auto")
+    fs = 8.0  # printed: 7.4 pt
+    fig, ax = plt.subplots(figsize=(7.0, 2.505), constrained_layout=True)
+    im = ax.imshow(data, cmap=cmap, vmin=0, vmax=1, aspect="auto")
     for i in range(len(methods)):
         for j in range(len(cols)):
-            ax.text(j, i, f"{data[i, j]:.2f}", ha="center", va="center", fontsize=8.5,
-                    color=SURFACE if data[i, j] > 0.62 else INK)
-    ax.set_xticks(range(len(cols)), cols)
-    ax.set_yticks(range(len(methods)), [NAMES[m] for m in methods])
-    ax.tick_params(length=0)
+            bg = cmap(data[i, j])
+            # the label colour with the higher contrast against the cell, so it also reads in grayscale print
+            color = max((INK, SURFACE), key=lambda c: _contrast(bg, to_rgb(c)))
+            ax.text(j, i, f"{data[i, j]:.2f}", ha="center", va="center", fontsize=fs, color=color)
+    ax.set_xticks(range(len(cols)), cols, fontsize=fs)
+    ax.set_yticks(range(len(methods)), [NAMES[m] for m in methods], fontsize=fs)
+    ax.set_xlabel("fault type", fontsize=fs + 0.5, labelpad=2)
+    ax.set_ylabel("method", fontsize=fs + 0.5, labelpad=2)
+    ax.tick_params(length=0, pad=2)
     for s in ax.spines.values():
         s.set_visible(False)
-    ax.set_title("E1 detection F1 on the test split (mean of 3 seeds)", loc="left", fontsize=11, color=INK)
-    fig.tight_layout()
-    fig.savefig(OUT / "fig1_e1_f1.png", dpi=160)
+    cbar = fig.colorbar(im, ax=ax, fraction=0.035, pad=0.015, aspect=14, ticks=[0, 0.25, 0.5, 0.75, 1])
+    cbar.set_label("F1", fontsize=fs + 0.5, labelpad=3)
+    cbar.ax.tick_params(labelsize=fs, length=2, pad=2, color=GRID)
+    cbar.ax.set_yticklabels(["0", "0.25", "0.5", "0.75", "1"])
+    cbar.outline.set_visible(False)
+    ax.set_title("E1 detection F1 on the test split (mean of 3 seeds)", loc="left", fontsize=9, color=INK)
+    for p in out_paths:
+        Path(p).parent.mkdir(exist_ok=True)
+        fig.savefig(p, dpi=200)
     plt.close(fig)
 
 
