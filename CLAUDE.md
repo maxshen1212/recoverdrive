@@ -10,7 +10,7 @@ Phases 0–6 are done: the full detect → diagnose → recover → verify → f
 
 | Path | What it is |
 |---|---|
-| `REQUIREMENT.md` | The course's class-project requirements (formal requirements, test generation/falsification, formal reasoning, assurance strategy) and what earns a low or high grade. Check plans and the report against it. |
+| `REQUIREMENT.md` | The course's class-project requirements (formal requirements, test generation/falsification, formal reasoning, assurance strategy), what earns a low or high grade, the final report template (section order) and its 100-point rubric. Check plans and the report against it. |
 | `docs/superpowers/specs/2026-11-03-recoverdrive-design.md` | Design spec, written in Traditional Chinese. Source of truth for architecture, fault list, metrics, experiments (E0–E5), and phase plan. Implemented; differences from the implementation are listed at its top (2026-11-24). |
 | `src/recoverdrive/` | The pipeline package (layout below). |
 | `configs/` | `splits.yaml` (fixed dev/test scene split) and per-experiment configs such as `e0.yaml`. |
