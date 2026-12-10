@@ -189,7 +189,16 @@ uv run python scripts/run_eval.py --split test --faults all --methods ours_detec
                                                                                          #  --vlm-model for 4B/Thinking;
                                                                                          #  Thinking: --vlm-max-tokens 4096)
 uv run python scripts/make_figures.py                                                   # figures + tables
+uv run python scripts/vlm_call_stats.py outputs/eval/test_abl_thinking                  # Thinking: 61 of 1,370 first answers
+uv run python scripts/vlm_call_stats.py outputs/eval/test_final --seed 0                #  invalid (57 empty, 4 timeouts); mean
+                                                                                        #  first-call latency 137 s vs 4.7 s
 ```
+
+The Thinking numbers of report Section 6.7 (61 of the 1,370 test-seed-0 frames without agent faults with an invalid first
+answer; first-call latency 137 s against 4.7 s for Instruct) come from `vlm_call_stats.py`, which reads
+`eval/test_abl_thinking/runs/*.jsonl` and `eval/test_final/runs/*_s0.jsonl`. The latency is the wall-clock time of the
+logged call in runs with parallel workers on shared GPUs, so it shows the size of the gap, not an unloaded measurement.
+The 0.550 sensor accuracy of "without consistency checks" (Table 6) is in `report_figures/tables.md` (T9).
 
 Key commits: frozen configuration `5d5283c`; test run `6069963`; E3 `dd1f526`; Phase 5: recovery ablations and
 VLM gate `5ea57bb`, online ablation variants `4d32c36`, E4 `b0c0eb0`, test ablations `d0cabf3`, model ablations `7e0e6a5`,

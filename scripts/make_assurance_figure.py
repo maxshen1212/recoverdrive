@@ -228,12 +228,12 @@ def draw(n: dict, out: Path) -> None:
            + "The vote against wrong answers (A2) is measured, not proved: A1–A3 test runs, unnecessary fallback "
            f"{n['unn_full']:.0%} with recovery vs {n['unn_detect']:.0%} without (Ours-detect).")
 
-    # ---- row A: G0 and its context
+    # ---- row A: GL0 and its context
     g0w = 264.0
-    g0 = c.plan("goal", X0, g0w, "G0",
+    g0 = c.plan("goal", X0, g0w, "GL0",
                 "Under faults C1–C4, L1, L2, L4 and A1–A3 and assumptions AS1–AS4, the vehicle meets R1–R6 whenever "
                 "the monitor detects the fault correctly (proved only for the action part of R4 and R5, not their "
-                "speed or gap bound); violations caused by detection errors are measured and bounded (G2).")
+                "speed or gap bound); violations caused by detection errors are measured and bounded (GL2).")
     cx0 = c.plan("context", X0 + g0w + 10.5, X1 - (X0 + g0w + 10.5), "CX0",
                  "R1–R6 in STL: missed / unnecessary fallback, recovery, front-fault reaction, TTC braking, no "
                  "restore while faulty. AS1 single fault, AS2 calibration, AS3 ≥ 2 reference objects, AS4 oracle "
@@ -250,15 +250,15 @@ def draw(n: dict, out: Path) -> None:
     st0n = c.put(st0, y)
     y += st0n[3] + 17
 
-    # ---- row C: goals (G1 reaches over the gap, so that its text fits in five lines)
+    # ---- row C: goals (GL1 reaches over the gap, so that its text fits in five lines)
     goals_p = [
-        c.plan("goal", x1, 114.0, "G1", "The shield picks an acceptable action whenever the fault is detected (AS5) and "
+        c.plan("goal", x1, 114.0, "GL1", "The shield picks an acceptable action whenever the fault is detected (AS5) and "
                "nothing else is alarmed, if four sensors cover every sensor role."),
-        c.plan("goal", x1 + 114 + 6, x2 + w2 - (x1 + 120), "G2", "The monitor detects faults that need a fallback "
+        c.plan("goal", x1 + 114 + 6, x2 + w2 - (x1 + 120), "GL2", "The monitor detects faults that need a fallback "
                "often enough."),
-        c.plan("goal", x3, x5 - gx - x3, "G3", "R1–R6 are checked on every logged run, and every violation found by "
+        c.plan("goal", x3, x5 - gx - x3, "GL3", "R1–R6 are checked on every logged run, and every violation found by "
                "search is explained."),
-        c.plan("goal", x5, w5, "G4", "Failures of the VLM itself (corrupted output, wrong answer, timeout) are "
+        c.plan("goal", x5, w5, "GL4", "Failures of the VLM itself (corrupted output, wrong answer, timeout) are "
                "handled by the controller."),
     ]
     rowC = max(p["need"] for p in goals_p)
